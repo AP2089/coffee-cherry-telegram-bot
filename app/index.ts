@@ -30,7 +30,6 @@ async function startBot(attempt = 1): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  // Сначала будим API (cold start / free-tier sleep), затем polling
   await wakeApi();
   startApiKeepAlive();
   await startBot();

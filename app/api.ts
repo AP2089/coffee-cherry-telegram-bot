@@ -1,7 +1,6 @@
 const BASE = process.env.API_URL;
 
-/** Публичный URL для прогрева (free-tier / cold start). По умолчанию — API_URL. */
-const WAKE_BASE = (process.env.WAKE_URL || process.env.API_URL || '').replace(/\/$/, '');
+const WAKE_URL = (process.env.WAKE_URL || '').replace(/\/$/, '');
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
@@ -14,43 +13,35 @@ async function get<T>(path: string): Promise<T> {
   return json.data as T;
 }
 
-/**
- * Будит API (WAKE_URL или API_URL), пока не ответит /health.
- * Нужно для cold start / «засыпающих» инстансов (Vercel/Render free и т.п.).
- */
 export async function wakeApi(options?: {
   attempts?: number;
   delayMs?: number;
   quiet?: boolean;
 }): Promise<boolean> {
-  if (!WAKE_BASE) {
-    console.warn('[wake] WAKE_URL/API_URL не задан — пропуск прогрева');
+  if (!WAKE_URL) {
+    console.warn('[wake] WAKE_URL не задан — пропуск прогрева');
     return false;
   }
 
   const attempts = options?.attempts ?? 12;
   const delayMs = options?.delayMs ?? 5_000;
   const quiet = options?.quiet ?? false;
-  const healthUrl = WAKE_BASE.endsWith('/api')
-    ? `${WAKE_BASE}/health`
-    : `${WAKE_BASE}/api/health`;
+  const wakeUrl = `${WAKE_URL}/`;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const res = await fetch(healthUrl, {
+      const res = await fetch(wakeUrl, {
         method: 'GET',
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(45_000),
       });
 
-      if (res.ok) {
-        if (!quiet) console.log(`[wake] API готов (${healthUrl}), попытка ${attempt}`);
-        return true;
+      if (!quiet) {
+        console.log(`[wake] Vercel ответил ${res.status} (${wakeUrl}), попытка ${attempt}`);
       }
-
-      console.warn(`[wake] ${healthUrl} → HTTP ${res.status}, попытка ${attempt}/${attempts}`);
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.warn(`[wake] ${healthUrl} недоступен (${message}), попытка ${attempt}/${attempts}`);
+      console.warn(`[wake] ${wakeUrl} недоступен (${message}), попытка ${attempt}/${attempts}`);
     }
 
     if (attempt < attempts) {
@@ -58,19 +49,17 @@ export async function wakeApi(options?: {
     }
   }
 
-  console.error(`[wake] не удалось разбудить API за ${attempts} попыток`);
+  console.error(`[wake] не удалось разбудить Vercel за ${attempts} попыток`);
   return false;
 }
 
-/** Периодический ping, чтобы free-tier не уснул, пока бот работает. */
-export function startApiKeepAlive(intervalMs = 10 * 60_000): NodeJS.Timeout | undefined {
-  if (!WAKE_BASE) return undefined;
+export function startApiKeepAlive(intervalMs = 5 * 60_000): NodeJS.Timeout | undefined {
+  if (!WAKE_URL) return undefined;
 
   const timer = setInterval(() => {
     void wakeApi({ attempts: 2, delayMs: 2_000, quiet: true });
   }, intervalMs);
 
-  // Не удерживаем процесс только из‑за таймера (бот и так long-running)
   timer.unref?.();
   return timer;
 }
