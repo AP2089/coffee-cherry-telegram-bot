@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { bot } from './bot.js';
+import { startApiKeepAlive, wakeApi } from './api.js';
 
 bot.catch((err) => {
   const ctx = err.ctx;
@@ -28,4 +29,11 @@ async function startBot(attempt = 1): Promise<void> {
   }
 }
 
-void startBot();
+async function main(): Promise<void> {
+  // Сначала будим API (cold start / free-tier sleep), затем polling
+  await wakeApi();
+  startApiKeepAlive();
+  await startBot();
+}
+
+void main();
