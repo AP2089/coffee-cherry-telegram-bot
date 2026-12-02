@@ -1,27 +1,31 @@
-import dns from 'node:dns';
-import OpenAI from 'openai';
+import GigaChat from 'gigachat';
+import { Agent } from 'node:https';
 import { getCoffees, type Coffee } from './api.js';
 import { fmt, formatCoffeeName, priceForWeight } from './helpers.js';
 
-try {
-  dns.setDefaultResultOrder('ipv4first');
-} catch {
-  // Node < 17
+const DEFAULT_MODEL = 'GigaChat';
+const DEFAULT_SCOPE = 'GIGACHAT_API_PERS';
+const DEFAULT_BASE_URL = 'https://gigachat.devices.sberbank.ru/api/v1';
+
+type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+
+function credentials(): string {
+  const value = process.env.GIGACHAT_CREDENTIALS?.trim();
+  if (!value) throw new Error('GIGACHAT_CREDENTIALS не задан');
+  return value;
 }
 
-/** Актуальные alias-модели Google AI (старые gemini-2.0-flash / 1.5 уже 404). */
-const MODELS = ['gemini-flash-latest', 'gemini-3.6-flash'] as const;
+function modelName(): string {
+  return process.env.GIGACHAT_MODEL?.trim() || DEFAULT_MODEL;
+}
 
-function createClient() {
-  const apiKey = process.env.API_GEMINI_KEY?.trim();
-
-  if (!apiKey) {
-    throw new Error('API_GEMINI_KEY не задан');
-  }
-
-  return new OpenAI({
-    apiKey,
-    baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+function createClient(): GigaChat {
+  return new GigaChat({
+    credentials: credentials(),
+    scope: process.env.GIGACHAT_SCOPE?.trim() || DEFAULT_SCOPE,
+    baseUrl: process.env.GIGACHAT_BASE_URL?.trim() || DEFAULT_BASE_URL,
+    timeout: 90,
+    httpsAgent: new Agent({ rejectUnauthorized: false }),
   });
 }
 
@@ -63,15 +67,40 @@ async function shopContext() {
   ].join('\n');
 }
 
-function errorText(err: unknown): string {
-  if (!(err instanceof Error)) return String(err);
-  return err.message;
+async function chatComplete(messages: ChatMessage[], attempt = 1): Promise<string> {
+  const maxAttempts = 3;
+  const model = modelName();
+
+  try {
+    const client = createClient();
+    const completion = await client.chat({
+      model,
+      temperature: 0.3,
+      messages,
+    });
+
+    const content = completion.choices[0]?.message.content?.trim();
+    if (!content) throw new Error('GigaChat вернула пустой ответ');
+    return content.slice(0, 4000);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const retryable =
+      /429|5\d\d|timeout|ECONNRESET|fetch failed|socket|network/i.test(msg) ||
+      msg.includes('401');
+
+    if (retryable && attempt < maxAttempts) {
+      console.warn(`[gigachat] retry ${attempt}/${maxAttempts} (${model}):`, msg);
+      await new Promise((r) => setTimeout(r, 1000 * attempt));
+      return chatComplete(messages, attempt + 1);
+    }
+
+    throw err instanceof Error ? err : new Error(msg);
+  }
 }
 
 export async function askAboutCoffee(question: string) {
-  const gemini = createClient();
   const context = await shopContext();
-  const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+  const messages: ChatMessage[] = [
     {
       role: 'system',
       content: [
@@ -87,21 +116,5 @@ export async function askAboutCoffee(question: string) {
     { role: 'user', content: question },
   ];
 
-  let lastError: unknown;
-
-  for (const model of MODELS) {
-    try {
-      const res = await gemini.chat.completions.create({
-        model,
-        messages,
-      });
-
-      return res.choices[0]?.message?.content?.slice(0, 4000) ?? 'Нет ответа';
-    } catch (err) {
-      lastError = err;
-      console.error(`AI model "${model}" failed:`, errorText(err));
-    }
-  }
-
-  throw lastError instanceof Error ? lastError : new Error('Все модели Gemini недоступны');
+  return chatComplete(messages);
 }
