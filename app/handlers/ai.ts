@@ -1,5 +1,5 @@
 import { Bot } from 'grammy';
-import { askAboutCoffee } from '../gemini.js';
+import { askAboutCoffee } from '../gigachat.js';
 import { cancelKb, backKb, mdToHtml, HTML } from '../helpers.js';
 import type { Ctx } from '../types/common.js';
 
@@ -38,10 +38,8 @@ export async function handleAiText(ctx: Ctx, text: string) {
     const msg = err instanceof Error ? err.message : String(err);
     let detail = 'Ошибка AI. Попробуйте позже.';
 
-    if (msg.includes('API_GEMINI_KEY')) detail = 'Не задан API_GEMINI_KEY.';
-    else if (msg.includes('User location is not supported'))
-      detail =
-        'Gemini недоступен с IP сервера (регион / IPv6). Нужен IPv4 из поддерживаемой страны или прокси.';
+    if (msg.includes('GIGACHAT_CREDENTIALS')) detail = 'Не задан GIGACHAT_CREDENTIALS.';
+    else if (msg.trim()) detail = msg.slice(0, 500);
 
     await ctx.api.editMessageText(ctx.chat!.id, thinking.message_id, detail, {
       reply_markup: backKb(),
