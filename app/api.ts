@@ -1,7 +1,5 @@
 const BASE = process.env.API_URL;
 
-const WAKE_URL = (process.env.WAKE_URL || '').replace(/\/$/, '');
-
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
   const json = (await res.json()) as { success?: boolean; data?: T; message?: string };
@@ -11,57 +9,6 @@ async function get<T>(path: string): Promise<T> {
   }
 
   return json.data as T;
-}
-
-export async function wakeApi(options?: {
-  attempts?: number;
-  delayMs?: number;
-  quiet?: boolean;
-}): Promise<boolean> {
-  if (!WAKE_URL) {
-    console.warn('[wake] WAKE_URL не задан — пропуск прогрева');
-    return false;
-  }
-
-  const attempts = options?.attempts ?? 12;
-  const delayMs = options?.delayMs ?? 5_000;
-  const quiet = options?.quiet ?? false;
-  const wakeUrl = `${WAKE_URL}/`;
-
-  for (let attempt = 1; attempt <= attempts; attempt++) {
-    try {
-      const res = await fetch(wakeUrl, {
-        method: 'GET',
-        signal: AbortSignal.timeout(45_000),
-      });
-
-      if (!quiet) {
-        console.log(`[wake] Vercel ответил ${res.status} (${wakeUrl}), попытка ${attempt}`);
-      }
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.warn(`[wake] ${wakeUrl} недоступен (${message}), попытка ${attempt}/${attempts}`);
-    }
-
-    if (attempt < attempts) {
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
-  }
-
-  console.error(`[wake] не удалось разбудить Vercel за ${attempts} попыток`);
-  return false;
-}
-
-export function startApiKeepAlive(intervalMs = 5 * 60_000): NodeJS.Timeout | undefined {
-  if (!WAKE_URL) return undefined;
-
-  const timer = setInterval(() => {
-    void wakeApi({ attempts: 2, delayMs: 2_000, quiet: true });
-  }, intervalMs);
-
-  timer.unref?.();
-  return timer;
 }
 
 async function post<T>(path: string, body: object): Promise<T> {

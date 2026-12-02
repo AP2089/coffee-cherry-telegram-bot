@@ -8,6 +8,11 @@ import { registerAi, handleAiText, enterAiChat } from './handlers/ai.js';
 
 export const bot = new Bot<Ctx>(process.env.BOT_TOKEN!);
 
+bot.catch((err) => {
+  const ctx = err.ctx;
+  console.error(`Ошибка бота (update ${ctx?.update?.update_id}):`, err.error);
+});
+
 bot.use(
   session({
     initial: (): SessionData => ({
