@@ -11,10 +11,7 @@ async function startBot(attempt = 1): Promise<void> {
     console.error(`Не удалось запустить бота (попытка ${attempt}):`, message);
 
     if (message.includes('409') || message.toLowerCase().includes('conflict')) {
-      console.error(
-        'Конфликт getUpdates: другой инстанс бота уже polling с этим BOT_TOKEN. ' +
-          'Оставьте только один: Docker ИЛИ Vercel webhook.',
-      );
+      console.error('Конфликт getUpdates: оставьте только один экземпляр бота с этим BOT_TOKEN.');
     }
 
     const delay = Math.min(30_000, 3000 * attempt);
@@ -23,13 +20,4 @@ async function startBot(attempt = 1): Promise<void> {
   }
 }
 
-async function main(): Promise<void> {
-  if (process.env.VERCEL || process.env.WEBHOOK_URL) {
-    console.log('Webhook-режим: polling отключён (Vercel / WEBHOOK_URL)');
-    return;
-  }
-
-  await startBot();
-}
-
-void main();
+void startBot();
